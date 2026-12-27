@@ -74,7 +74,7 @@
 
 ```ts
 {
-  gesture: 'heart'|'ok_circle'|'open_palm'|'fist'|'unknown',
+  gesture: 'num_1'|…|'num_6'|'heart'|'open_palm'|'fist'|'unknown',
   confidence: number,
   scores: Record<gesture, number>,
   hand: { palmCenter:{x,y}, palmSize, bounds, handedness, landmarks, extension, clipped } | null,
@@ -90,7 +90,7 @@
 
 ```ts
 {
-  gesture: 'heart'|'ok_circle'|'open_palm'|'fist'|'auto'|'burst',
+  gesture: 'num_1'|…|'num_6'|'heart'|'open_palm'|'fist'|'auto'|'burst',
   position: { x, y, z },          // 世界坐标（已投影 + 平滑）
   scale: number,                  // 由手掌张开程度 / 距离映射
   source: 'gesture'|'auto'|'mouse',

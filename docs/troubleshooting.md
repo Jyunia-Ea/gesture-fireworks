@@ -78,9 +78,10 @@ window.__fw.diagnose()
 | 疯狂误触发 | 门槛过低 / 背景有手掌状物体 | 提高 `voteRatio` 到 0.82；检查背景（深色纯色墙最佳） |
 | 比心被判成握拳 | 捏合距离不够紧 | `heart.pinchMax` 0.40→0.46，或 `priorityMargin` 0.12→0.16 |
 | 握拳被判成比心 | 拇指没收进去 | 收紧 `heart.pinchMax` 到 0.30；`priorityMargin` 降到 0.06 |
-| OK / 比心被判成张开手 | 有一两根手指是弯的，但四指平均值仍高 | 先看 HUD 调试面板的 `perFingerMin` 是否 ≤ 0.5，再调 `open_palm.perFingerMin`（0.45→0.55）与 `pinchGuardMax` |
+| 比心被判成张开手 | 有一两根手指是弯的，但四指平均值仍高 | 先看 HUD 调试面板的 `perFingerMin` 是否 ≤ 0.5，再调 `open_palm.perFingerMin`（0.45→0.55）与 `pinchGuardMax` |
 | 比心判不出来（显示"未知手势"） | 拇指贴在食指侧面而非指尖相触 | 已内置"拇指尖→食指中段"指标；若仍不够，把 `heart.pinchMax` 升到 0.46 |
-| OK 判不出来 | 三指没伸直 | 提醒用户伸直其余三指；`ok_circle.otherExtensionMin` 0.55→0.45 |
+| 数字 6 判不出来 | 拇指没往外张 / 其余三指没收回 | 提醒拇指与小指同时翘起、中间三指贴掌心；`numbers.thumbMin` 0.5→0.42 |
+| 数字 3 被认成 2 或 4 | 无名指或中指半弯，落在门限中间地带 | 收紧 `numbers.countLow/countHigh` 的间距（0.45 / 0.62） |
 | 张开手判不出来 | 五指并拢 | `open_palm.minSpread` 0.62→0.5 |
 | 只有右手能识别 | 镜像坐标导致 handedness 反转 | 模型输出的是**镜像后**的左右手标签，与真实手相反；本工程只用主导手，不影响功能 |
 | 手一移动就丢 | 平滑过强 + 窗口空档 | `maxGapMs` 220→300；`smoothing.palm.minCutoff` 1.1→1.5 |

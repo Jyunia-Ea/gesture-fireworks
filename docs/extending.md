@@ -17,14 +17,18 @@
 
 ---
 
-## 1. 新增静态手势（例：🤟 摇滚手势 / 🤙 六）
+## 1. 新增静态手势（例：🤟 摇滚手势）
+
+> 数字 1~6 已在 `scoreNumbers()` 中实现（逐指判定）。如果你要的是"再来一个数字"，直接在那张模式表里加一行，比新增一个手势更省事。
+
+
 
 ### 步骤 1：检测器加评分函数
 
 `js/gesture-detector.js`：
 
 ```js
-export const GESTURES = ['heart', 'ok_circle', 'open_palm', 'fist', 'rock'];
+export const GESTURES = ['heart', 'open_palm', 'fist', 'rock'];
 
 // scoreGestures() 内追加
 function scoreRock(m, gc) {
@@ -52,7 +56,7 @@ function scoreRock(m, gc) {
 gestures: {
   // ...
   rock: { indexCurlMin: 0.6, pinkyCurlMin: 0.6, extendMin: 0.7, threshold: 0.6 },
-  priority: ['heart', 'ok_circle', 'open_palm', 'rock', 'fist'],
+  priority: ['num_1', 'num_6', 'heart', 'open_palm', 'rock', 'fist'],
 },
 stateMachine: {
   cooldown: { /* ... */ rock: 1500 },
@@ -316,7 +320,7 @@ this.bus.once(EVENTS.GESTURE_CONFIRMED, () => this.audio.unlock());
 
 // ② 触发播放
 this.bus.on(EVENTS.FIREWORK_TRIGGERED, (e) => {
-  const map = { heart: 'pop_soft', ok_circle: 'pop_ring', open_palm: 'launch', auto: 'pop_soft' };
+  const map = { heart: 'pop_soft', num_6: 'pop_ring', open_palm: 'launch', auto: 'pop_soft' };
   this.audio.play(map[e.gesture] ?? 'pop_soft', {
     pan: (e.position?.x ?? 0) / 6,            // 世界 x → 声像
     gain: 0.6 + 0.3 * (e.scale ?? 1),

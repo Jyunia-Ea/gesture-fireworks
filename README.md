@@ -134,11 +134,6 @@ gesture-fireworks/
     └── hand_landmarker.task      ← 7.5 MB，float16 版
 ```
 
-下载地址（官方 Google Storage）：
-
-```
-https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task
-```
 
 **推荐：直接用仓库自带脚本（Windows / macOS / Linux 通用）**
 

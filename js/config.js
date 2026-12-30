@@ -1,319 +1,112 @@
-/**
- * config.js — 全系统唯一配置源（Single Source of Truth）
- *
- * 设计约定：
- * 1. 任何模块都不得内联魔法数字，阈值一律从这里读取；
- * 2. 运行时可被调试面板直接修改（对象引用共享），模块在下一帧即生效；
- * 3. 新增手势：在 gestures 下加一段阈值 + 在 detector 中加一个评分函数即可。
- */
+/* ==========================================================================
+ *  config.js  —  全局配置（所有可调参数都集中在这里）
+ *  改完保存、刷新浏览器即可生效，无需构建。
+ * ========================================================================== */
 
-export const CONFIG = {
-  /* ============================ 摄像头 / 推理 ============================ */
-  camera: {
-    // ideal：请求值；实际值以设备返回为准（集成显卡笔记本常被降级到 640x480）
-    width: 1280,
-    height: 720,
-    frameRate: 30,
-    facingMode: 'user',
-    deviceId: '',            // 空 = 使用默认摄像头，可在 UI 中切换
-    mirrored: true,          // 镜像显示（自拍视角），影响关键点与烟花位置
-  },
+/** 简易移动端判定：用于降低像素比 / 粒子数 / 关闭抗锯齿 */
+const UA = navigator.userAgent || '';
+export const IS_MOBILE = /Android|iPhone|iPad|iPod|Mobile|HarmonyOS|OpenHarmony/i.test(UA);
 
-  inference: {
-    maxFps: 30,              // 推理帧率上限，独立于渲染帧率
-    minFps: 12,              // 低于该值触发自动降级（降低分辨率）
-    timeoutMs: 2000,         // 单帧推理超时（超过则本帧丢弃并计数）
-    // 硬超时只防"挂死"，不做性能淘汰：慢机器上模型初始化可能需要 30~60s，
-    // 提前掐断反而会永远等不到结果（旧版 25s 强制切 CPU 的坑）。
-    hardLoadTimeoutMs: 120000,
-    allowRemoteFallback: true, // 本地模型彻底失败时，是否尝试 CDN 上的模型
-    // 模型：优先本地 models/，失败自动回落 CDN
-    modelLocal: './models/hand_landmarker.task',
-    modelRemote:
-      'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',
-    wasmRoot: 'https://fastly.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm',
-    delegate: 'GPU',         // GPU 失败自动回退 CPU
-    numHands: 2,
-    minHandDetectionConfidence: 0.55,
-    minHandPresenceConfidence: 0.55,
-    minTrackingConfidence: 0.5,
-  },
-
-  /* ============================ 平滑 ============================ */
-  smoothing: {
-    // One Euro Filter：低频（静止）强平滑，高频（快速移动）低延迟
-    landmark: { minCutoff: 2.2, beta: 0.05, dCutoff: 1.0 },
-    palm: { minCutoff: 1.1, beta: 0.012, dCutoff: 1.0 }, // 烟花出生点更稳
-    palmDeadZone: 0.004,     // 归一化坐标死区，抑制微抖
-  },
-
-  /* ============================ 手势几何阈值 ============================ */
-  // 所有长度都用 palmSize（腕点→中指根 + 食指根→小指根 的均值）归一化，
-  // 因此与手掌远近、分辨率无关。
-  gestures: {
-    // 手掌尺度与遮挡容错
-    minPalmSize: 0.06,        // 归一化高度占比，小于此值认为手太远 / 不可信
-    minDetectionScore: 0.55,  // MediaPipe 置信度下限
-    clipMargin: 0.02,         // 关键点距画面边缘小于该值视为被裁切
-    clipPenalty: 0.75,        // 被裁切时置信度乘子
-    lowConfidenceFloor: 0.45, // 低于此值直接降级为 unknown
-
-    // 手指伸展：屈曲角（相邻指骨段转折角，0°=伸直）+ 指尖到腕点距离
-    straighten: {
-      straightDeg: 26,        // <= 该屈曲角视为完全伸直
-      curledDeg: 92,          // >= 该屈曲角视为完全弯曲
-      tipNear: 0.9,           // 指尖到腕点距离 / palmSize 的下限
-      tipFar: 1.55,           // 达到该比例视为完全伸展
-      thumbStraightDeg: 30,
-      thumbCurledDeg: 85,
-      thumbNear: 0.85,
-      thumbFar: 1.55,
-    },
-
-    open_palm: {
-      minExtension: 0.55,     // 四指平均伸展度
-      perFingerMin: 0.45,     // 每根手指都要伸展：比心里食指是弯的，只看平均值会被三根伸直的指头拉高
-      minSpread: 0.62,        // 指尖两两平均距离 / palmSize（五指张开约 0.8）
-      minThumb: 0.5,
-      pinchGuardMin: 0.38,    // 拇指与食指距离小于此值 → 明确不是张开手（捏合中的手）
-      pinchGuardMax: 0.78,
-      threshold: 0.62,
-    },
-
-    fist: {
-      maxExtension: 0.3,      // 四指平均伸展度上限
-      maxThumbExtension: 0.62,
-      threshold: 0.6,
-    },
-
-
-    heart: {
-      pinchMax: 0.4,          // 取"拇指尖到食指中段"距离，比心捏得松也能认（见 detector 注释）
-      pinchIdeal: 0.08,
-      indexFlexMin: 22,       // 食指拱起，形成心形上沿
-      indexFlexMax: 95,
-      otherCurlMin: 0.45,     // 中指/无名指/小指平均弯曲度
-      threshold: 0.6,
-    },
-
-    // 数字手势：数比出几根手指（1~5）。比四个具名手势更容易稳定触发
-    numbers: {
-      countLow: 0.42,        // 伸展度低于此视为"收起来"
-      countHigh: 0.66,       // 高于此视为"伸直"（中间地带降低置信度，宁可不触发）
-      thumbMin: 0.5,         // 拇指伸展门限：伸开算 5，收进掌心算 4，伸开 + 只翘小指算 6
-      indexFlexMax: 42,      // 食指屈曲角上限：比心 / OK 的食指是弯的，靠这项挡掉
-      threshold: 0.62,
-    },
-
-    // 双手同时出现时：取手掌更大 / 置信度更高的一只作为主导手
-    preferLargerHand: true,
-
-    // 分值接近时的优先级：比心最具体（捏合 + 其余弯曲），先判它，避免与握拳互相抢
-    priority: ['num_1', 'num_2', 'num_3', 'num_4', 'num_5', 'num_6', 'heart', 'open_palm', 'fist'],
-    priorityMargin: 0.12,
-  },
-
-  /* ============================ 状态机 ============================ */
-  stateMachine: {
-    confirm: {
-      windowMs: 260,          // 滑动时间窗口
-      minFrames: 6,           // 窗口内最少有效帧
-      voteRatio: 0.72,        // 加权投票占比阈值
-      maxGapMs: 220,          // 超过该间隔无帧则清空窗口（手部丢失）
-      enterMinConfidence: 0.58,
-    },
-    // 每种手势独立冷却（ms）：同一手势冷却内不会重复触发
-    cooldown: {
-      heart: 1400,
-
-      open_palm: 2600,
-      fist: 900,
-      num_1: 700,
-      num_2: 800,
-      num_3: 900,
-      num_4: 1100,
-      num_5: 2600,
-      num_6: 1500,
-      burst: 700,             // 鼠标兜底
-    },
-    stop: {
-      enterFrames: 4,         // 握拳确认后进入 STOPPED 的额外稳定帧
-      recoverFrames: 12,      // STOPPED 下其他手势连续保持帧数
-      recoverWindowMs: 900,   // 或连续保持该时长
-      handLostMs: 2500,       // 手离开画面多久后自动解除 STOPPED
-    },
-    autoFire: {
-      idleMs: 5000,           // 无手多久进入自动模式
-      intervalMs: [1600, 3200], // 两次自动烟花间隔范围
-      positionJitter: 0.28,   // 归一化位置抖动半径
-      radiusScale: [0.85, 1.25],
-    },
-    degrade: {
-      lowConfidenceFrames: 8, // 连续低置信度帧数 → 清空候选
-      maxMissedFrames: 30,    // 超过视为手已离开
-    },
-  },
-
-  /* ============================ 烟花粒子 ============================ */
-  fireworks: {
-    poolSize: { high: 26000, low: 9000 },
-    hardCap: 40000,           // 硬上限保护
-    gravity: 2.4,             // 世界单位/s²（场景高约 10 单位）
-    drag: 0.62,               // 空气阻力系数（指数衰减）
-    maxParticlesPerBurst: { high: 520, low: 220 },
-
-    heart: {
-      count: { high: 520, low: 210 },
-      radius: 2.3,
-      expandSpeed: 2.2,
-      life: [2.6, 3.6],
-      gravityScale: 0.22,     // 重力削弱，保持轮廓
-      dragScale: 2.4,         // 阻力加大，快速定形
-      size: [1.8, 3.2],
-      theme: 'heart',
-      jitter: 0.05,           // 曲线抖动比例，过大轮廓模糊
-      fillRatio: 0.25,        // 填充内部粒子占比
-    },
-
-    ring: {
-      count: { high: 340, low: 150 },
-      radius: 1.3,
-      speed: 4.2,
-      life: [1.6, 2.4],
-      gravityScale: 0.35,
-      dragScale: 1.0,
-      size: [1.5, 2.8],
-      theme: 'cool',
-      thickness: 0.06,        // 环带厚度（相对半径）
-      zSpread: 0.25,
-    },
-
-    burst: {
-      count: { high: 300, low: 130 },
-      radius: 1.3,
-      speed: 5.6,
-      life: [1.3, 2.2],
-      gravityScale: 1.0,
-      dragScale: 1.0,
-      size: [1.4, 2.6],
-      theme: 'warm',
-      speedJitter: 0.35,
-    },
-
-    multi: {
-      clusters: { high: 5, low: 3 },
-      spread: 0.52,           // 相对手掌张开的空间扩散（×5 世界单位）
-      delayStep: 150,         // ms，簇间错时，形成层次
-      radiusScale: 0.5,
-    },
-
-    flash: {
-      enabled: true,
-      life: 0.18,
-      size: 16,
-      color: '#ffffff',
-    },
-
-    trails: {
-      enabled: true,
-      interval: 0.055,        // 每颗粒子产生拖尾的间隔（s）
-      life: 0.34,
-      sizeScale: 0.5,
-      alphaScale: 0.55,
-      budgetPerFrame: 220,    // 每帧最多新增拖尾粒子，防止池被拖尾吃光
-    },
-
-    // 颜色主题（线性插值到粒子）
-    themes: {
-      warm: ['#ffd166', '#ff8f3f', '#ff4d6d', '#fff3c4'],
-      cool: ['#7afcff', '#4f8cff', '#b18cff', '#d9fbff'],
-      heart: ['#ff5fa2', '#ff9ecd', '#ffd6e8', '#ff2d6f'],
-      rainbow: ['#ff004d', '#ff9f1c', '#ffe74c', '#38f9a5', '#2ec4ff', '#9b5de5'],
-      mono: ['#ffffff', '#dfe9ff', '#b8c6ff'],
-    },
-
-    // 粒子生存期内的全局透明度与闪烁
-    opacity: 0.68,
-    flicker: 0.18,
-  },
-
-  /* ============================ 画质 ============================ */
-  quality: {
-    mode: 'auto',             // 'high' | 'low' | 'auto'
-    high: {
-      pixelRatioCap: 2,
-      bloom: true,
-      bloomStrength: 0.55,
-      bloomRadius: 0.6,
-      bloomThreshold: 0.32,
-      afterimage: true,
-      afterimageDamp: 0.62,
-      trails: true,
-      pointScale: 1.0,
-      shadow: false,
-    },
-    low: {
-      pixelRatioCap: 1,
-      bloom: false,
-      afterimage: false,
-      trails: false,
-      pointScale: 0.85,
-      shadow: false,
-    },
-    // 自适应降级：连续超时则降画质 / 降分辨率
-    adaptive: {
-      enabled: true,
-      frameBudgetMs: 26,      // 单帧预算（约 38fps 下限）
-      windowFrames: 90,
-      degradeThreshold: 0.55, // 超预算帧占比超过此值则降级
-      minPixelRatio: 0.75,
-    },
-  },
-
-  /* ============================ 渲染 ============================ */
-  render: {
-    fov: 45,
-    cameraZ: 12,
-    background: '#05060d',
-    starCount: 260,
-    pointSizeScale: 34,
-    maxPointSize: 120,
-  },
-
-  /* ============================ UI ============================ */
-  ui: {
-    showHud: true,
-    showDebug: false,
-    showLandmarks: true,
-    hudHz: 8,                 // HUD 刷新频率，避免每帧写 DOM
-    haptic: true,             // 移动端轻震动反馈
-    toastMs: 3200,
-    gestureLabels: {
-      num_1: { name: '1 · 单发', icon: '1', hint: '竖一根食指，放一朵' },
-      num_2: { name: '2 · 双响', icon: '2', hint: '食指 + 中指，左右双响' },
-      num_3: { name: '3 · 三连', icon: '3', hint: '三指，三簇连放' },
-      num_4: { name: '4 · 环爆', icon: '4', hint: '四指，拇指收进掌心，环形扩散' },
-      num_5: { name: '5 · 满天花', icon: '5', hint: '五指全开，环形 + 多簇齐放' },
-      num_6: { name: '6 · 六六大顺', icon: '6', hint: '拇指 + 小指，六簇错时齐放' },
-      heart: { name: '比心', icon: '♥', hint: '拇指与食指捏合，其余手指弯曲' },
-      open_palm: { name: '张开五指', icon: '✋', hint: '五指张开，触发多簇烟花' },
-      fist: { name: '握拳', icon: '✊', hint: '握拳进入停止模式' },
-      unknown: { name: '待识别', icon: '·', hint: '把手放进画面中央' },
-    },
-  },
-
-  /* ============================ 调试 ============================ */
-  debug: {
-    enabled: true,
-    logEvents: true,          // 事件总线日志
-    drawLandmarks: true,
-    mock: null,               // ?mock=1 时由 main 注入合成手数据
-    statsIntervalMs: 500,
-  },
+/** 视觉调色板（每种手势一套配色，每个烟花随机取一个） */
+export const PALETTE = {
+  heart: ['#ff2d6f', '#ff6ba8', '#ff9ecb', '#ffd166', '#ff3860'],
+  ok: ['#38e1ff', '#5b8cff', '#7c5cff', '#b6ffe0', '#00d0ff'],
+  open: ['#ffd166', '#ff8a3d', '#8ef0ff', '#ff5fa2', '#a8ff60'],
+  trail: ['#ffe9b0', '#ffd08a', '#bfe8ff'],
 };
 
-/** 画质参数访问器：统一取 high / low 两套值 */
-export function qualityProfile() {
-  const mode = CONFIG.quality.mode === 'low' ? 'low' : 'high';
-  return CONFIG.quality[mode];
-}
+export const CFG = {
+  /* ------------------------------------------------------------------ *
+   * 1. 渲染
+   * ------------------------------------------------------------------ */
+  render: {
+    pixelRatioMax: IS_MOBILE ? 1.6 : 2, // 高分屏上限，移动端刻意压低
+    antialias: !IS_MOBILE,              // 移动端关抗锯齿换帧率
+    fov: 55,                            // 透视相机 FOV
+    cameraZ: 18,                        // 相机在 +z 轴上的距离
+    near: 0.1,
+    far: 200,
+    starCount: IS_MOBILE ? 140 : 420,   // 背景星点数量
+  },
+
+  /* ------------------------------------------------------------------ *
+   * 2. 粒子系统（GPU 解析式运动 + 固定槽位对象池）
+   * ------------------------------------------------------------------ */
+  particle: {
+    maxCount: IS_MOBILE ? 1600 : 3600,  // 对象池容量 = 粒子硬上限
+    countScale: IS_MOBILE ? 0.55 : 1.0, // 移动端单次发射数量系数（省 GPU 填充率）
+    drag: 1.75,                          // 线性空气阻力系数 k（越大越"顿"）
+    gravity: -1.7,                       // 重力加速度（世界单位/秒²，负值向下）
+    sizeRange: [0.22, 0.40],             // 粒子世界尺寸（越大越亮、越占屏）
+    sizeShrink: 0.45,                    // 生命末期尺寸收缩到的比例
+    pixelClamp: [2.0, 64.0],             // gl_PointSize 像素钳制
+    life: [1.5, 2.2],                    // 单粒子寿命区间（秒）
+    glowLayer: !IS_MOBILE,               // 辉光层（第二遍绘制，移动端默认关）
+    glowSize: 2.8,                       // 辉光层光斑放大倍数
+    glowAlpha: 0.16,                     // 辉光层亮度系数
+    twinkle: 26.0,                       // 闪烁频率
+    alphaGamma: 1.35,                    // 透明度衰减曲线指数（越大消失越快）
+  },
+
+  /* ------------------------------------------------------------------ *
+   * 3. 烟花形态与发射节奏
+   *    speed = 初速度（未受阻力衰减），实际视觉半径 ≈ speed * 0.42
+   * ------------------------------------------------------------------ */
+  emit: {
+    heart: { count: 420, speed: 9.0, interval: 300, zSpread: 0.10 },
+    ok: { count: 380, speed: 9.2, interval: 330, zSpread: 0.35 },
+    open: { count: 780, speed: 12.0, interval: 620, zSpread: 0.55 },
+    trail: { count: 3, interval: 45, speed: 0.55, life: 0.55 },
+  },
+
+  /* ------------------------------------------------------------------ *
+   * 4. 手势判定
+   * ------------------------------------------------------------------ */
+  gesture: {
+    debounceFrames: 5,      // 连续 N 帧一致才切换（30fps 下约 165ms）
+    graceMs: 420,           // 手消失后沿用上一手势的时间
+    switchCooldownMs: 150,  // 切换手势后的静默期（防止同一次动作触发两种烟花）
+    smooth: 0.45,           // 特征指数平滑系数（0=不平滑，1=完全跟随新值）
+    minHandScore: 0.5,      // MediaPipe 手部置信度下限
+    minScore: { heart: 2.4, ok: 2.5, open: 2.5, fist: 2.4 },
+    // 优先级：握拳 > 比心 > OK > 张开（先命中先返回，保证一次只出一种烟花）
+    priority: ['fist', 'heart', 'ok', 'open'],
+    thresholds: {
+      touchRatio: 0.40,     // 拇指尖-食指尖距离 / 手掌尺寸，小于此值视为"相抵"
+      loopArea: 0.035,      // 拇指-食指闭合环面积 / 手掌尺寸²，越大越像 OK
+      indexStraight: 140,   // 食指 PIP 夹角（度），大于此值认为食指接近伸直
+      thumbReach: 0.62,     // 拇指尖到食指根距离 / 手掌尺寸，小于此值视为"拇指收起"
+      extOpen: 0.62,        // 四指最小伸展度，超过视为张开手
+      extFist: 0.42,        // 四指最大伸展度，低于视为握拳
+    },
+  },
+
+  /* ------------------------------------------------------------------ *
+   * 5. MediaPipe 资源（版本、CDN、模型地址）
+   * ------------------------------------------------------------------ */
+  mediapipe: {
+    // wasm 目录必须与 vision_bundle.mjs 的版本严格一致
+    wasmPath: 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm',
+    // 模型依次尝试，任一成功即停止：
+    // 1) 本地副本（项目自带；删掉后会自动回落到 2，也可用 tools/download-model.sh 重新下载）
+    // 2) Google 官方模型库（响应头 access-control-allow-origin: *）
+    modelUrls: [
+      './models/hand_landmarker.task', // 随项目提供的本地副本（离线可用、启动最快）
+      'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',
+    ],
+    detectIntervalMs: IS_MOBILE ? 45 : 33, // 手势识别节流（移动端约 22fps）
+    numHands: 1,
+    camera: { width: 640, height: 480 },   // 摄像头请求分辨率（够用且省 CPU）
+  },
+
+  /* ------------------------------------------------------------------ *
+   * 6. 性能守卫
+   * ------------------------------------------------------------------ */
+  perf: {
+    sampleMs: 1000,       // FPS 采样窗口
+    lowFps: 40,           // 低于该值开始累积告警
+    lowFpsTimes: 3,       // 连续 3 次采样都低 → 自动降级
+    qualitySteps: [1.0, 0.72, 0.5, 0.35], // 粒子数量系数
+    minPixelRatio: 1.0,
+  },
+};
